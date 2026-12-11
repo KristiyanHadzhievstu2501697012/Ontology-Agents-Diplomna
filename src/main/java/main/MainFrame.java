@@ -77,9 +77,21 @@ public class MainFrame extends JFrame {
                 StrategyAgent.lastResult = "Processing...";
                 Launcher.launchAgents(selectedRace);
 
+                long deadline = System.currentTimeMillis() + 30000;
 
-                SwingUtilities.invokeLater(() -> resultArea.setText(StrategyAgent.lastResult));
+                while ("Processing...".equals(StrategyAgent.lastResult)
+                        && System.currentTimeMillis() < deadline) {
+                    try {
+                        Thread.sleep(200);
+                    } catch (InterruptedException ex) {
+                        return;
+                    }
+                }
+
+                String result = StrategyAgent.lastResult;
+                SwingUtilities.invokeLater(() -> resultArea.setText(result));
             }).start();
+
         });
         historyButton.addActionListener(ev -> {
             HistoryFrame historyFrame = new HistoryFrame();

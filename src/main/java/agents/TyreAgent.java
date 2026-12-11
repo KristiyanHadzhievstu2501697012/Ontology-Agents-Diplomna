@@ -22,6 +22,12 @@ import messages.InitialStrategyProposal;
 
 public class TyreAgent extends Agent {
 
+
+    private static final double RAIN_HYSTERESIS = 10.0;
+
+    private static final int LAST_LAPS_NO_WEATHER_PIT = 3;
+    private static final int LAST_LAPS_NO_WEAR_PIT = 10;
+
     private StrategyRuleEngine ruleEngine;
     private OntologyManager ontologyManager;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -152,50 +158,10 @@ public class TyreAgent extends Agent {
                     return;
                 }
 
-                String senderName =
-                        msg.getSender().getLocalName();
-
-                String content =
-                        msg.getContent();
-
-                if (msg.getPerformative()
-                        == ACLMessage.ACCEPT_PROPOSAL) {
-
-                    System.out.println(
-                            getLocalName()
-                                    + " received ACCEPT_PROPOSAL from "
-                                    + senderName
-                                    + ": "
-                                    + content
-                    );
-
-                } else if (msg.getPerformative()
-                        == ACLMessage.REJECT_PROPOSAL) {
-
-                    System.out.println(
-                            getLocalName()
-                                    + " received REJECT_PROPOSAL from "
-                                    + senderName
-                                    + ": "
-                                    + content
-                    );
-
-                } else if (content != null
-                        && content.contains("TyreWear=")
-                        && content.contains("CurrentTyre=")) {
-
-                    handleLiveTyreRequest(
-                            msg,
-                            content
-                    );
-
-                } else {
-
-                    handleInitialStrategyRequest(
-                            msg,
-                            content
-                    );
-                }
+                handleInitialStrategyRequest(
+                        msg,
+                        msg.getContent()
+                );
             }
         });
     }
@@ -352,7 +318,20 @@ public class TyreAgent extends Agent {
         String reason =
                 "Current tyres remain suitable.";
 
-        if (rainProbability >= wetThreshold) {
+        // A driver already on rain tyres keeps them until the rain probability
+        // falls clearly below the threshold, so tyres are not changed back and forth.
+        double effectiveWetThreshold =
+                "WetTyre".equals(currentTyre)
+                        ? wetThreshold - RAIN_HYSTERESIS
+                        : wetThreshold;
+
+        double effectiveIntermediateThreshold =
+                "WetTyre".equals(currentTyre)
+                        || "IntermediateTyre".equals(currentTyre)
+                        ? intermediateThreshold - RAIN_HYSTERESIS
+                        : intermediateThreshold;
+
+        if (rainProbability >= effectiveWetThreshold) {
 
             recommendedTyre = "WetTyre";
 
@@ -366,7 +345,7 @@ public class TyreAgent extends Agent {
                             + " strategy: rain level requires wet tyres.";
 
         } else if (rainProbability
-                >= intermediateThreshold) {
+                >= effectiveIntermediateThreshold) {
 
             recommendedTyre =
                     "IntermediateTyre";
@@ -412,6 +391,23 @@ public class TyreAgent extends Agent {
                         drivingStyle
                                 + " strategy: grip level is critical.";
             }
+        }
+
+        int lapsRemaining =
+                tyreRequest.totalLaps - tyreRequest.currentLap;
+
+        boolean weatherChange =
+                !recommendedTyre.equals(currentTyre);
+
+        if (pitRequired
+                && ((weatherChange && lapsRemaining <= LAST_LAPS_NO_WEATHER_PIT)
+                || (!weatherChange && lapsRemaining <= LAST_LAPS_NO_WEAR_PIT))) {
+
+            pitRequired = false;
+            recommendedTyre = currentTyre;
+            reason =
+                    drivingStyle
+                            + " strategy: too few laps remaining for a pit stop to pay off.";
         }
 
         TyreDecisionProposal tyreProposal =

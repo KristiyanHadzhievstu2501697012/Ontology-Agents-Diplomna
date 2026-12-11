@@ -190,7 +190,7 @@ public class TelemetryAgent extends Agent {
 
         speed += SimulationRandom.nextDouble("TELEMETRY",-20.0, 20.0);
 
-        rpm += SimulationRandom.nextInt("TELEMETRY",500, 501);
+        rpm += SimulationRandom.nextInt("TELEMETRY", -500, 501);
 
         engineTemperature += SimulationRandom.nextDouble("TELEMETRY",-1.0, 1.5);
 
@@ -236,7 +236,7 @@ public class TelemetryAgent extends Agent {
         if (ersLevel <= 5.0) {
 
             ersLevel =
-                    SimulationRandom.nextDouble("WEATHER",40, 70);
+                    SimulationRandom.nextDouble("TELEMETRY", 40, 70);
         }
     }
 

@@ -82,6 +82,11 @@ public class RaceSimulationAgent extends Agent {
     private double brakeTemperature = 300.0;
 
     private boolean waitingForTyreDecisions = false;
+
+    private boolean waitingForWeather = true;
+
+    private static final double INTERMEDIATE_CONDITIONS_RAIN = 40.0;
+    private static final double WET_CONDITIONS_RAIN = 70.0;
     private final java.util.Set<String> pendingTyreDecisions =
             new java.util.HashSet<>();
 
@@ -164,6 +169,9 @@ public class RaceSimulationAgent extends Agent {
 
                 RaceSimulationAgent.this.rainProbability =
                         weatherMessage.rainProbability;
+
+
+                waitingForWeather = false;
 
                 System.out.println(
                         getLocalName()
@@ -289,12 +297,18 @@ public class RaceSimulationAgent extends Agent {
             }
         });
 
-        addBehaviour(new TickerBehaviour(this, headless ? 50 : 2000) {
+        Object[] startArguments = getArguments();
+        boolean headlessStart =
+                startArguments != null
+                        && startArguments.length > 1
+                        && Boolean.parseBoolean(startArguments[1].toString());
+
+        addBehaviour(new TickerBehaviour(this, headlessStart ? 50 : 2000) {
 
             @Override
             protected void onTick() {
 
-                if (waitingForTyreDecisions) {
+                if (waitingForTyreDecisions || waitingForWeather) {
                     return;
                 }
 
@@ -454,6 +468,7 @@ public class RaceSimulationAgent extends Agent {
 
                 simulateLap();
                 requestTyreDecisionsForGrid();
+                requestWeatherUpdate();
 
                 DriverResult currentFocusResult = getFocusDriverResult();
 
@@ -723,6 +738,20 @@ public class RaceSimulationAgent extends Agent {
             return;
         }
 
+        if (driver != null && driver.equals(focusDriver)) {
+
+            LiveDashboardFrame dashboard =
+                    LiveDashboardFrame.getInstance();
+
+            if (dashboard != null) {
+                dashboard.updateStrategy(
+                        recommendedTyre,
+                        pitRequired,
+                        tyreProposal.reason
+                );
+                dashboard.updateStatus(pitRequired);
+            }
+        }
 
         boolean finalPitDecision =
                 shouldPitForExperimentMode(
@@ -738,7 +767,7 @@ public class RaceSimulationAgent extends Agent {
 
             driverResult.addPitStopTime(PIT_STOP_TIME_PENALTY);
             System.out.println(
-                   "PIT TIME TEST | Driver=" + driverResult.getDriver()
+                   "PIT STOP | Driver=" + driverResult.getDriver()
                             + " | Stops=" + driverResult.getPitStops()
                             + " | Penalty=" + PIT_STOP_TIME_PENALTY
                             + " | TotalRaceTime=" + driverResult.getTotalRaceTime()
@@ -839,6 +868,93 @@ public class RaceSimulationAgent extends Agent {
                             + driver
                             + " | PitRequired=false"
             );
+        }
+    }
+
+    private void requestWeatherUpdate() {
+
+        RaceControlMessage lapCompleted =
+                new RaceControlMessage(
+                        "LAP_COMPLETED",
+                        raceName
+                );
+
+        ACLMessage message =
+                new ACLMessage(ACLMessage.REQUEST);
+
+        message.addReceiver(
+                new AID(
+                        "WeatherAgent",
+                        AID.ISLOCALNAME
+                )
+        );
+
+        try {
+            message.setContent(
+                    objectMapper.writeValueAsString(lapCompleted)
+            );
+        } catch (Exception e) {
+            System.err.println(
+                    getLocalName()
+                            + ": Cannot serialize LAP_COMPLETED message: "
+                            + e.getMessage()
+            );
+            return;
+        }
+
+        waitingForWeather = true;
+        send(message);
+    }
+
+    /**
+     * Seconds lost per lap when the tyre type does not match the conditions.
+     * Below 40% rain the track is dry, from 40% it needs intermediates,
+     * and from 70% it needs wet tyres.
+     */
+    private static double weatherMismatchPenalty(
+            String tyre,
+            double rainProbability
+    ) {
+
+        String conditions;
+
+        if (rainProbability >= WET_CONDITIONS_RAIN) {
+            conditions = "WET";
+        } else if (rainProbability >= INTERMEDIATE_CONDITIONS_RAIN) {
+            conditions = "INTERMEDIATE";
+        } else {
+            conditions = "DRY";
+        }
+
+        String tyreType;
+
+        if ("WetTyre".equals(tyre)) {
+            tyreType = "WET";
+        } else if ("IntermediateTyre".equals(tyre)) {
+            tyreType = "INTERMEDIATE";
+        } else {
+            tyreType = "DRY";
+        }
+
+        if (tyreType.equals(conditions)) {
+            return 0.0;
+        }
+
+        switch (tyreType + "_ON_" + conditions) {
+            case "DRY_ON_INTERMEDIATE":
+                return 3.0;
+            case "DRY_ON_WET":
+                return 7.0;
+            case "INTERMEDIATE_ON_DRY":
+                return 2.0;
+            case "INTERMEDIATE_ON_WET":
+                return 3.0;
+            case "WET_ON_DRY":
+                return 4.0;
+            case "WET_ON_INTERMEDIATE":
+                return 1.5;
+            default:
+                return 0.0;
         }
     }
 
@@ -1088,10 +1204,23 @@ public class RaceSimulationAgent extends Agent {
                 strategyLapEffect = 0.0;
             }
 
+            double weatherPenalty =
+                    weatherMismatchPenalty(
+                            result.getCurrentTyre(),
+                            rainProbability
+                    );
+
+            if (weatherPenalty > 0.0) {
+                result.setWeatherMismatchLaps(
+                        result.getWeatherMismatchLaps() + 1
+                );
+            }
+
             double lapTime =
                     baseLapTime
                             - performanceBonus
                             + tyrePenalty
+                            + weatherPenalty
                             + strategyLapEffect
                             + randomVariation;
 

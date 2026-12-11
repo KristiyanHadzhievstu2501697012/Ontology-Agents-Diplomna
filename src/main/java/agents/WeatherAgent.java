@@ -1,7 +1,7 @@
 package agents;
 
 import jade.core.Agent;
-import jade.core.behaviours.TickerBehaviour;
+import jade.core.behaviours.OneShotBehaviour;
 
 import simulation.SimulationRandom;
 
@@ -54,59 +54,11 @@ public class WeatherAgent extends Agent {
                         "; InitialRain=" + rainProbability
         );
 
-        addBehaviour(new TickerBehaviour(this, 2000) {
+        addBehaviour(new OneShotBehaviour() {
 
             @Override
-            protected void onTick() {
-
-                updateWeather();
-
-                System.out.println(
-                        "Weather -> Air="
-                                + airTemperature
-                                + " Track="
-                                + trackTemperature
-                                + " Rain="
-                                + rainProbability
-                );
-                ACLMessage msg = new ACLMessage(ACLMessage.INFORM);
-
-                msg.addReceiver(new AID("RaceSimulationAgent", AID.ISLOCALNAME));
-
-                WeatherMessage weatherMessage =
-                        new WeatherMessage();
-
-                weatherMessage.type = "WEATHER_UPDATE";
-                weatherMessage.airTemperature =
-                        airTemperature;
-
-                weatherMessage.trackTemperature =
-                        trackTemperature;
-
-                weatherMessage.rainProbability =
-                        rainProbability;
-
-                try {
-
-                    msg.setContent(
-                            objectMapper.writeValueAsString(
-                                    weatherMessage
-                            )
-                    );
-
-                } catch (Exception e) {
-
-                    System.err.println(
-                            getLocalName()
-                                    + ": Cannot serialize weather update: "
-                                    + e.getMessage()
-                    );
-
-                    return;
-                }
-
-                send(msg);
-
+            public void action() {
+                sendWeatherUpdate();
             }
         });
 
@@ -126,6 +78,14 @@ public class WeatherAgent extends Agent {
                                         msg.getContent(),
                                         RaceControlMessage.class
                                 );
+
+                        // RaceSimulationAgent asks for a new weather state after every lap.
+                        if ("LAP_COMPLETED".equals(controlMessage.type)) {
+
+                            updateWeather();
+                            sendWeatherUpdate();
+                            return;
+                        }
 
                         if ("RACE_FINISHED".equals(controlMessage.type)) {
 
@@ -172,6 +132,56 @@ public class WeatherAgent extends Agent {
                     "Unsupported weather class in ontology: " + weather
             );
         }
+    }
+
+    private void sendWeatherUpdate() {
+
+        System.out.println(
+                "Weather -> Air="
+                        + airTemperature
+                        + " Track="
+                        + trackTemperature
+                        + " Rain="
+                        + rainProbability
+        );
+
+        ACLMessage msg = new ACLMessage(ACLMessage.INFORM);
+
+        msg.addReceiver(new AID("RaceSimulationAgent", AID.ISLOCALNAME));
+
+        WeatherMessage weatherMessage =
+                new WeatherMessage();
+
+        weatherMessage.type = "WEATHER_UPDATE";
+        weatherMessage.airTemperature =
+                airTemperature;
+
+        weatherMessage.trackTemperature =
+                trackTemperature;
+
+        weatherMessage.rainProbability =
+                rainProbability;
+
+        try {
+
+            msg.setContent(
+                    objectMapper.writeValueAsString(
+                            weatherMessage
+                    )
+            );
+
+        } catch (Exception e) {
+
+            System.err.println(
+                    getLocalName()
+                            + ": Cannot serialize weather update: "
+                            + e.getMessage()
+            );
+
+            return;
+        }
+
+        send(msg);
     }
 
     private void updateWeather() {

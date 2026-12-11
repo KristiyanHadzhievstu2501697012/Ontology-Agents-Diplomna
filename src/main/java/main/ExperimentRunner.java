@@ -21,6 +21,12 @@ public class ExperimentRunner {
     private static final String RESULTS_FILE = "results.csv";
 
     public static void main(String[] args) {
+        run(args);
+
+        System.exit(0);
+    }
+
+    private static void run(String[] args) {
 
         if (args.length > 0) {
 

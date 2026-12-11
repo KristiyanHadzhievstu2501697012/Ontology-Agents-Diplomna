@@ -28,42 +28,47 @@ public class OntologyManager {
     private static final Path DATA_ONTOLOGY_PATH =
             DATA_DIRECTORY.resolve("f1_ontology.owl");
 
+    private static final Object FILE_LOCK = new Object();
+
     public OntologyManager() {
         try {
             manager = OWLManager.createOWLOntologyManager();
 
             Files.createDirectories(DATA_DIRECTORY);
 
-            if (Files.notExists(DATA_ONTOLOGY_PATH)) {
+            synchronized (FILE_LOCK) {
 
-                try (InputStream inputStream =
-                             getClass()
-                                     .getClassLoader()
-                                     .getResourceAsStream("f1_ontology.owl")) {
 
-                    if (inputStream == null) {
-                        throw new RuntimeException(
-                                "Cannot find f1_ontology.owl in resources"
+                if (Files.notExists(DATA_ONTOLOGY_PATH)) {
+
+                    try (InputStream inputStream =
+                                 getClass()
+                                         .getClassLoader()
+                                         .getResourceAsStream("f1_ontology.owl")) {
+
+                        if (inputStream == null) {
+                            throw new RuntimeException(
+                                    "Cannot find f1_ontology.owl in resources"
+                            );
+                        }
+
+                        Files.copy(
+                                inputStream,
+                                DATA_ONTOLOGY_PATH
                         );
                     }
 
-                    Files.copy(
-                            inputStream,
-                            DATA_ONTOLOGY_PATH
+                    System.out.println(
+                            "Ontology copied to: " +
+                                    DATA_ONTOLOGY_PATH.toAbsolutePath()
                     );
                 }
 
-                System.out.println(
-                        "Ontology copied to: " +
-                                DATA_ONTOLOGY_PATH.toAbsolutePath()
-                );
+                ontology =
+                        manager.loadOntologyFromOntologyDocument(
+                                DATA_ONTOLOGY_PATH.toFile()
+                        );
             }
-
-            ontology =
-                    manager.loadOntologyFromOntologyDocument(
-                            DATA_ONTOLOGY_PATH.toFile()
-                    );
-
             dataFactory =
                     manager.getOWLDataFactory();
 
@@ -269,13 +274,18 @@ public class OntologyManager {
 
         return results;
     }
-    public void saveStrategyToOntology(String raceName, String recommendedTyre, int pitStops) {
+    public boolean saveStrategyToOntology(String raceName, String recommendedTyre, int pitStops) {
         try {
             String strategyName = "GeneratedStrategy_" + raceName;
 
             OWLClass strategyClass = dataFactory.getOWLClass(IRI.create(baseIri + "#Strategy"));
             OWLNamedIndividual strategyIndividual =
                     dataFactory.getOWLNamedIndividual(IRI.create(baseIri + "#" + strategyName));
+
+            manager.removeAxioms(
+                    ontology,
+                    ontology.getReferencingAxioms(strategyIndividual)
+            );
 
             OWLClassAssertionAxiom classAssertion =
                     dataFactory.getOWLClassAssertionAxiom(strategyClass, strategyIndividual);
@@ -309,19 +319,48 @@ public class OntologyManager {
 
             manager.addAxiom(ontology, pitStopsAssertion);
 
-            manager.saveOntology(
-                    ontology,
-                    IRI.create(
-                            DATA_ONTOLOGY_PATH.toFile()
-                    )
-            );
+            writeOntologyFile();
 
             System.out.println("Strategy saved to ontology: " + strategyName);
+            return true;
 
         } catch (Exception e) {
             e.printStackTrace();
+            return false;
         }
     }
+
+    private void writeOntologyFile() throws Exception {
+        synchronized (FILE_LOCK) {
+            Path tempFile =
+                    DATA_ONTOLOGY_PATH.resolveSibling("f1_ontology.owl.tmp");
+
+            manager.saveOntology(
+                    ontology,
+                    IRI.create(tempFile.toFile())
+            );
+
+            Exception lastError = null;
+
+            for (int attempt = 0; attempt < 10; attempt++) {
+                try {
+                    Files.move(
+                            tempFile,
+                            DATA_ONTOLOGY_PATH,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    );
+                    return;
+                } catch (java.io.IOException e) {
+
+                    lastError = e;
+                    Thread.sleep(100);
+                }
+            }
+
+            throw lastError;
+        }
+    }
+
     public List<String> getAllStrategies() {
         List<String> results = new ArrayList<>();
 
@@ -365,12 +404,7 @@ public class OntologyManager {
                 manager.removeAxioms(ontology, axioms);
             }
 
-            manager.saveOntology(
-                    ontology,
-                    IRI.create(
-                            DATA_ONTOLOGY_PATH.toFile()
-                    )
-            );
+            writeOntologyFile();
 
             System.out.println("Generated strategies cleared from ontology.");
 

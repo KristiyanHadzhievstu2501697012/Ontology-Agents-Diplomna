@@ -5,6 +5,7 @@ import jade.core.AID;
 import jade.core.Agent;
 import jade.core.behaviours.CyclicBehaviour;
 import jade.core.behaviours.OneShotBehaviour;
+import jade.core.behaviours.WakerBehaviour;
 import jade.lang.acl.ACLMessage;
 import ontology.OntologyManager;
 import main.LiveDashboardFrame;
@@ -19,7 +20,9 @@ import messages.TrackRequest;
 
 public class StrategyAgent extends Agent {
 
-    public static String lastResult = "No result yet.";
+    public static volatile String lastResult = "No result yet.";
+
+    private static final long STRATEGY_TIMEOUT_MS = 15000;
 
     private String raceName = "Race1";
     private String trackCondition;
@@ -48,7 +51,7 @@ public class StrategyAgent extends Agent {
 
     private String recommendedTyre;
     private int pitStops;
-
+    private String strategyReason = "";
 
     private boolean tyreDecisionReceived;
     private boolean telemetryReceived;
@@ -114,6 +117,20 @@ public class StrategyAgent extends Agent {
             }
         });
 
+
+        addBehaviour(new WakerBehaviour(this, STRATEGY_TIMEOUT_MS) {
+            @Override
+            protected void onWake() {
+                if (!resultSaved) {
+                    System.err.println(
+                            getLocalName()
+                                    + ": timeout reached, finalizing strategy with the data received so far."
+                    );
+                    finalizeDecision();
+                }
+            }
+        });
+
         addBehaviour(new CyclicBehaviour() {
             @Override
             public void action() {
@@ -173,8 +190,6 @@ public class StrategyAgent extends Agent {
                         + raceName + " -> " + raceType
         );
 
-        raceType =
-                ontologyManager.getInferredRaceType(raceName);
 
         boolean highSkillDriver =
                 ontologyManager.isInferredInstanceOf(
@@ -313,6 +328,9 @@ public class StrategyAgent extends Agent {
         pitStops =
                 proposal.pitStops;
 
+        strategyReason =
+                proposal.reason != null ? proposal.reason : "";
+
         System.out.println(
                 "Tyre decision received: "
                         + msg.getContent()
@@ -386,15 +404,43 @@ public class StrategyAgent extends Agent {
 
     private void finalizeDecisionIfReady() {
         if (!tyreDecisionReceived ||
-                !telemetryReceived ||
-                resultSaved) {
+                !telemetryReceived) {
+            return;
+        }
+
+        finalizeDecision();
+    }
+
+    private void finalizeDecision() {
+        if (resultSaved) {
             return;
         }
 
         resultSaved = true;
 
-        telemetryReason =
-                "TelemetryAgent response received and included in the final decision.";
+        if (!tyreDecisionReceived) {
+            lastResult =
+                    "Strategy could not be finalized for " + raceName + ":\n"
+                            + "no proposal was received from TyreAgent within "
+                            + (STRATEGY_TIMEOUT_MS / 1000) + " seconds.";
+
+            System.err.println(lastResult);
+            return;
+        }
+
+        if (telemetryReceived) {
+            telemetryReason =
+                    "TelemetryAgent response received and included in the final decision.";
+        } else {
+            telemetryReason =
+                    "No TelemetryAgent response within "
+                            + (STRATEGY_TIMEOUT_MS / 1000)
+                            + " seconds; the strategy was finalized without telemetry data.";
+        }
+
+        String fullReason =
+                (strategyReason.isBlank() ? "" : strategyReason + " ")
+                        + telemetryReason;
 
         System.out.println(
                 "Final strategy decision: " +
@@ -402,24 +448,26 @@ public class StrategyAgent extends Agent {
                         "; PitStops=" + pitStops
         );
 
-        databaseManager.saveStrategyResult(
-                raceName,
-                circuit,
-                driver,
-                trackCondition,
-                weather,
-                //temperature,
-                (int) Math.round(airTemperature),
-                laps,
-                recommendedTyre,
-                pitStops
-        );
+        boolean savedToDatabase =
+                databaseManager.saveStrategyResult(
+                        raceName,
+                        circuit,
+                        driver,
+                        trackCondition,
+                        weather,
+                        (int) Math.round(airTemperature),
+                        laps,
+                        recommendedTyre,
+                        pitStops,
+                        fullReason
+                );
 
-        ontologyManager.saveStrategyToOntology(
-                raceName,
-                recommendedTyre,
-                pitStops
-        );
+        boolean savedToOntology =
+                ontologyManager.saveStrategyToOntology(
+                        raceName,
+                        recommendedTyre,
+                        pitStops
+                );
 
         lastResult =
                 "Race: " + raceName + "\n" +
@@ -428,7 +476,7 @@ public class StrategyAgent extends Agent {
                         "Team: " + team + "\n" +
                         "Track Condition: " + trackCondition + "\n" +
                         "Weather: " + weather + "\n" +
-                        //"Temperature: " + temperature + "\n" +
+                        "Temperature: " + airTemperature + " °C\n" +
                         "Laps: " + laps + "\n\n" +
 
                         "Telemetry:\n" +
@@ -443,7 +491,15 @@ public class StrategyAgent extends Agent {
                         "Pit Stops: " + pitStops + "\n\n" +
 
                         "Decision explanation:\n" +
-                        telemetryReason;
+                        fullReason + "\n\n" +
+
+                        "Saved to database: " + (savedToDatabase ? "yes" : "NO") + "\n" +
+                        "Saved to ontology: " + (savedToOntology ? "yes" : "NO");
+
+        System.out.println(
+                "Strategy finalized and saved -> database: " + savedToDatabase
+                        + ", ontology: " + savedToOntology
+        );
     }
 
     private void parseTrackInfo(String content) {

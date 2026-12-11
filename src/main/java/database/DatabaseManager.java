@@ -29,8 +29,11 @@ public class DatabaseManager {
                 weather TEXT,
                 temperature INTEGER,
                 laps INTEGER,
-                recommended_tyre TEXT,
-                pit_stops INTEGER
+                               recommended_tyre TEXT,
+                                                 pit_stops INTEGER,
+                                                 reason TEXT,
+                                                 created_at TEXT
+                                             );
             );
             """;
 
@@ -71,7 +74,9 @@ public class DatabaseManager {
                 "ALTER TABLE race_history ADD COLUMN driver TEXT",
                 "ALTER TABLE race_history ADD COLUMN team TEXT",
                 "ALTER TABLE race_history ADD COLUMN track_condition TEXT",
-                "ALTER TABLE race_history ADD COLUMN weather TEXT"
+                "ALTER TABLE race_history ADD COLUMN weather TEXT",
+                "ALTER TABLE race_strategy_results ADD COLUMN reason TEXT",
+                "ALTER TABLE race_strategy_results ADD COLUMN created_at TEXT"
         };
 
         try (Connection conn = connect();
@@ -90,7 +95,7 @@ public class DatabaseManager {
         }
     }
 
-    public void saveStrategyResult(
+    public boolean saveStrategyResult(
             String raceName,
             String circuit,
             String driver,
@@ -99,12 +104,14 @@ public class DatabaseManager {
             int temperature,
             int laps,
             String recommendedTyre,
-            int pitStops
+            int pitStops,
+            String reason
     ) {
         String sql = """
         INSERT INTO race_strategy_results
-        (race_name, circuit, driver, track_condition, weather, temperature, laps, recommended_tyre, pit_stops)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (race_name, circuit, driver, track_condition, weather, temperature, laps, 
+         recommended_tyre, pit_stops, reason, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
         """;
 
         try (Connection conn = connect();
@@ -119,12 +126,15 @@ public class DatabaseManager {
             pstmt.setInt(7, laps);
             pstmt.setString(8, recommendedTyre);
             pstmt.setInt(9, pitStops);
+            pstmt.setString(10, reason);
 
             pstmt.executeUpdate();
             System.out.println("Strategy result saved to database.");
+            return true;
 
         } catch (Exception e) {
             e.printStackTrace();
+            return false;
         }
     }
 

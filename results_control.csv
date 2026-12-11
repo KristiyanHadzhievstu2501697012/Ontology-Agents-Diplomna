@@ -1,0 +1,2 @@
+series,race,seed,mode,style,driver,totalRaceTime,fastestLap,pitStops,finalTyre
+SINGLE,Race1,1,AGENTS,Balanced,Verstappen,4912.546,89.734,4,IntermediateTyre

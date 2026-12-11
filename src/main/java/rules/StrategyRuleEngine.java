@@ -16,7 +16,6 @@ public class StrategyRuleEngine {
         int hardScore = 0;
         int wetScore = 0;
 
-        // Inferred race class from HermiT.
         if ("WetRace".equals(raceType)) {
             wetScore += 5;
             softScore -= 2;
@@ -28,15 +27,12 @@ public class StrategyRuleEngine {
             mediumScore += 1;
         }
 
-        // Inferred driver class from HermiT.
-        // A highly skilled driver can support a more aggressive tyre choice.
+
         if (highSkillDriver) {
             softScore += 2;
             mediumScore += 1;
         }
 
-        // Inferred race class from HermiT.
-        // Long races favour durability.
         if (longRace) {
             hardScore += 3;
             mediumScore += 1;
